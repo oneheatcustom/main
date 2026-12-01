@@ -1,5 +1,3 @@
-// RINWEBDEV-4454 Fortune Express — прогрес-бар нагорі лобі. v1.2.0: верстка Figma 148:255, дані з профілю Smartico.
-// Сегмент (група B) перевіряє тригер. Без маркера BATTLE_PASS_OPT_IN — JOIN THE RIDE (шле client action і веде на лендинг), з маркером — станція й XP.
 (function () {
   if (window.fe4454) { window.fe4454.route(); return; } // тег уже працює — не дублюємо
 
@@ -276,10 +274,12 @@
       r.onclick = function (e) {
         var st = r.getAttribute('data-s');
         track('fortune_express_bar_rinwebdev4454_click', st);
-        if (st !== 'join') { return; }
-        try { window._smartico.action(ACT_OPT); } catch (er) {}
         if (e && e.preventDefault) { e.preventDefault(); }
-        setTimeout(function () { location.href = HUB_URL; }, 300); // даємо action піти до переходу
+        if (st === 'join') { try { window._smartico.action(ACT_OPT); } catch (er) {} }
+        try { // SPA-перехід без перезавантаження; рідний pushState в обхід обгортки GTM
+          History.prototype.pushState.call(history, history.state, '', HUB_URL);
+          window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+        } catch (er) { location.href = HUB_URL; }
       };
       last = '';
     }
