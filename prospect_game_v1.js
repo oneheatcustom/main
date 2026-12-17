@@ -1,16 +1,11 @@
-
 (function () {
   if (window.vtBar) { window.vtBar.route(); return; } // тег уже працює — не дублюємо
 
   // ---------- налаштування ----------
   var ROOT_ID = 'vt-bar', STYLE_ID = 'vt-style';
   var HOME_RE = /^\/(?:[a-z]{2}(?:-[a-z]{2})?\/?)?$/i;        // головна: /, /en, /en/, /en-in/
-  var ANCHOR = '[data-scroll-container="widget-page-wrapper"]';  // старий фронт
-  var ANCHOR2 = '[data-scroll-container="page-wrapper"]';        // новий фронт (pari-pro.com)
-  var BANNER = '';  // порожньо — бар першим у контейнері, без очікування; селектор — бар під цим банером (чекаємо до 15 с)
-  var HUB_URL = '';                            // сторінка VIP Track на сайті (SPA-перехід); якщо задано — має пріоритет над HUB_DP
-  var HUB_DP = 'dp:gf_section&id=2441';        // інакше клік відкриває віджет Smartico на розділі 2441 (deep link); порожньо — бар не клікабельний
-  // id місій Smartico (від Максима, 17.12). Гейт = 15 днів; у кожного гейту три лінії: sport / casino / mix.
+  var WIDGET = '[data-a-w*=\'"widget_id":"7fc3f51f-2d8b-419d-84d9-ebbfe2268bf3"\']'; // віджет CMS «For prospecting TEST» на головній
+  // id місій Smartico (17.12). Гейт = 15 днів; у кожного гейту три лінії: sport / casino / mix.
   // main — 15 основних місій (вони і є «Missions done X of 15»); bonus і complete на барі не рахуються, лише для довідки.
   var TRACK = [
     { // Gate 1 · Start (дні 1–15)
@@ -62,7 +57,7 @@
   }
 
   // ---------- місії (Smartico getMissions, асинхронно) ----------
-  function setMissions(list) { missions = list || []; paint(true); }
+  function setMissions(list) { missions = list || []; paint(); }
 
   function loadMissions() {
     var api;
@@ -244,7 +239,10 @@
     for (k = 0; k < 8; k++) { glow.push('0 0 8.5px rgba(250,255,97,.39)'); }
     var css =
       // ---------- мобільний (Figma 5086:110, 343×84) ----------
-      r('', 'display:block;align-self:stretch;margin:0 12px;color:#fff;font-family:' + FONT + ';line-height:1;text-decoration:none;-webkit-tap-highlight-color:transparent') +
+      r('', 'display:block;width:100%;margin:0;color:#fff;font-family:' + FONT + ';line-height:1;text-decoration:none;-webkit-tap-highlight-color:transparent') +
+      // віджет: висота за вмістом; картинку віджета ховаємо, лише поки наш бар усередині посилання
+      WIDGET + ' a{height:auto}' +
+      WIDGET + ' a>#' + ROOT_ID + '~*{display:none}' +
       r('*', 'box-sizing:border-box;margin:0;padding:0;font-style:normal;letter-spacing:0;text-decoration:none;color:inherit') +
       r('.vt-c', 'position:relative;height:84px;overflow:hidden;border-radius:8px;background:linear-gradient(180deg,#000 0%,#18022F 100%);--vt-cw:8.105px') +
       r('.vt-e1,.vt-e2,.vt-bg,.vt-f,.vt-n', abs) +
@@ -275,7 +273,6 @@
       r('.vt-chs .vt-v', 'font-size:12px') +
       // ---------- десктоп (Figma 4407:277, 960×120) ----------
       '@media (min-width:1024px){' +
-      r('', 'align-self:center;width:var(--widget-wrapper-width,100%);max-width:100%;margin:0') + // ширина як у віджетів лобі
       r('.vt-c', 'height:120px;border-radius:0;background:linear-gradient(180deg,#000 0%,#2F035C 100%);--vt-cw:16.44px') +
       r('.vt-e1', 'left:107px') +
       r('.vt-e2', 'left:288px') +
@@ -300,13 +297,6 @@
   }
 
   // ---------- монтування ----------
-  // якщо BANNER задано — бар під цим банером (прямий нащадок контейнера, що його містить)
-  function bannerOf(a) {
-    var b = a.querySelector(BANNER);
-    while (b && b.parentNode !== a) { b = b.parentNode; }
-    return b;
-  }
-
   function removeBar() {
     var el = document.getElementById(ROOT_ID);
     if (el && el.parentNode) { el.parentNode.removeChild(el); }
@@ -320,43 +310,22 @@
 
   function label(d) { return d.s === 'choose' ? 'choose_your_way' : d.lane + '_gate_' + d.gate + '_day_' + d.day; }
 
-  // true = бар на місці (далі не чекаємо); late = банера так і нема — ставимо першим
-  function paint(late) {
+  // true = бар на місці; бар — першим у посиланні віджета, картинку віджета ховає CSS
+  function paint() {
     if (!HOME_RE.test(location.pathname)) { why = 'не головна сторінка: ' + location.pathname; return true; } // уже пішли з головної
     var d = readState();
     if (!d) { removeBar(); return false; }
+    var w = document.querySelector(WIDGET), host = w && w.querySelector('a');
+    if (!host) { removeBar(); why = 'не знайдено віджет ' + WIDGET; return false; }
     var el = document.getElementById(ROOT_ID);
-    var a = el ? el.parentNode : (document.querySelector(ANCHOR) || document.querySelector(ANCHOR2));
-    var b = BANNER && a ? bannerOf(a) : null;
     if (!el) {
-      if (!a || (BANNER && !b && !late)) { why = a ? 'чекаємо банер ' + BANNER : 'не знайдено контейнер сторінки ' + ANCHOR + ' / ' + ANCHOR2; return false; }
       style();
-      el = document.createElement(HUB_URL ? 'a' : 'div');
+      el = document.createElement('div');
       el.id = ROOT_ID;
-      if (HUB_URL) {
-        el.href = HUB_URL;
-        el.onclick = function (e) {
-          track('vip_track_bar_rinwebdev4545_click', el.getAttribute('data-s'));
-          if (e && (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1)) { return; } // відкриття в новій вкладці — як звичайне посилання
-          if (e && e.preventDefault) { e.preventDefault(); }
-          try { // внутрішній перехід тільки через SPA-роутер
-            History.prototype.pushState.call(history, history.state, '', HUB_URL);
-            window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
-          } catch (er) { location.href = HUB_URL; }
-        };
-      } else if (HUB_DP) {
-        el.setAttribute('role', 'button');
-        el.style.cursor = 'pointer';
-        el.onclick = function () { // сторінку не міняємо — Smartico відкриває свій віджет поверх
-          track('vip_track_bar_rinwebdev4545_click', el.getAttribute('data-s'));
-          try { window._smartico.dp(HUB_DP); } catch (er) {}
-        };
-      }
-      a.insertBefore(el, b ? b.nextSibling : a.firstChild);
+      el.onclick = function () { track('vip_track_bar_rinwebdev4545_click', el.getAttribute('data-s')); }; // перехід робить саме посилання віджета
       last = '';
-    } else if (b && el.previousSibling !== b) {
-      a.insertBefore(el, b.nextSibling); // банер підвантажився пізніше — переносимо під нього
     }
+    if (host.firstChild !== el) { host.insertBefore(el, host.firstChild); } // сайт перемалював віджет — повертаємо
     var h = html(d);
     if (h !== last) {
       el.setAttribute('data-s', label(d));
@@ -364,7 +333,7 @@
       last = h;
     }
     if (!viewSent) { viewSent = true; track('vip_track_bar_rinwebdev4545_view', label(d)); }
-    return BANNER ? !!b : true;
+    return true;
   }
 
   function route() {
@@ -373,11 +342,11 @@
       routeT = null;
       if (!HOME_RE.test(location.pathname)) { unmount(); return; }
       var tries = 0;
-      (function wait() { // чекаємо контейнер, профіль і місії Smartico — до 30 спроб по 0.5 с
-        if (!paint(tries >= 29) && ++tries < 30) { setTimeout(wait, 500); }
+      (function wait() { // чекаємо віджет, профіль і місії Smartico — до 30 спроб по 0.5 с
+        if (!paint() && ++tries < 30) { setTimeout(wait, 500); }
       })();
       // раз на 30 с лише локально перечитуємо профіль (тег, зміна дня) — без запитів; місії оновлює підписка onUpdate
-      if (!timer) { timer = setInterval(function () { if (!document.hidden) { paint(true); } }, 30000); }
+      if (!timer) { timer = setInterval(function () { if (!document.hidden) { paint(); } }, 30000); }
     }, 300);
   }
 
@@ -387,7 +356,7 @@
     try { p = window._smartico.api.getUserProfile(); } catch (e) {}
     out = { bar: !!document.getElementById(ROOT_ID), reason: document.getElementById(ROOT_ID) ? 'бар показано' : (st ? 'дані є, бар ще не вставлено' : why),
       path: location.pathname, home: HOME_RE.test(location.pathname), smartico: !!window._smartico, profile: !!p,
-      container: !!(document.querySelector(ANCHOR) || document.querySelector(ANCHOR2)),
+      widget: !!document.querySelector(WIDGET),
       missionsLoaded: missions ? missions.length : null, state: st };
     if (missions) {
       var byId = {}; for (var i = 0; i < missions.length; i++) { if (missions[i]) { byId[missions[i].id] = missions[i]; } }
