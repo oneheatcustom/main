@@ -30,6 +30,10 @@
   // VIP_RE = /.../ — додатково перевіряємо core_public_tags профілю Smartico на цей маркер.
   var SHOW_CHOOSE = true;
   var VIP_RE = null;
+  // лінію обрано, але Smartico ще не віддав дати треку — замість пустого місця заглушка (текст уточнюємо)
+  var SOON_TEXT = 'Your track starts soon';
+  // день треку дає JS-маркер Smartico PROSPECT_DAY_N у профілі (Journey щодня міняє на наступний)
+  var DAY_RE = /^PROSPECT_DAY_(\d+)$/i;
   var GATE_DAYS = 15, GATES = TRACK.length, DAYS = GATES * GATE_DAYS; // 45 днів
   var CHEVRONS = 33;
   var DAY_MS = 86400000;
@@ -142,6 +146,15 @@
     return { done: d, total: ids.length, from: from, till: till };
   }
 
+  function dayTag(p) { // номер дня з маркера; якщо раптом два маркери — беремо більший
+    var tags = (p && p.core_public_tags) || [], d = 0, m;
+    for (var i = 0; i < tags.length; i++) {
+      m = DAY_RE.exec(String(tags[i]));
+      if (m && +m[1] > d) { d = +m[1]; }
+    }
+    return d;
+  }
+
   // null = бар не показуємо (не залогінений, місії ще не прийшли, лінію не обрано, трек не йде)
   function readState() {
     var p;
@@ -157,7 +170,14 @@
         (SHOW_CHOOSE ? ' і не проходить VIP_RE' : '');
       return null;
     }
-    // старт треку — з дат місій будь-якого гейту (місії минулих гейтів Smartico може вже не віддавати)
+    var mDay = dayTag(p);
+    if (mDay) { // є маркер дня: гейт і дні до нього рахуємо з нього (гейт = 15 днів)
+      if (mDay > DAYS) { why = 'маркер PROSPECT_DAY_' + mDay + ' — трек завершено'; return null; }
+      var mg = Math.ceil(mDay / GATE_DAYS), ms = gateStats(mg - 1, lane, byId);
+      return { s: 'active', lane: lane, day: mDay, gate: mg, toGate: mg * GATE_DAYS - mDay + 1,
+        done: ms.done, total: ms.total, left: ms.total - ms.done };
+    }
+    // маркера немає — старт треку з дат місій будь-якого гейту (місії минулих гейтів Smartico може вже не віддавати)
     var st = [], start = 0;
     for (g = 0; g < GATES; g++) {
       st[g] = gateStats(g, lane, byId);
@@ -165,8 +185,7 @@
       if (c && (!start || c < start)) { start = c; }
     }
     var now = new Date().getTime();
-    if (!start) { why = 'лінія ' + lane + ', але в місій немає active_from_ts — не з чого рахувати день'; return null; }
-    if (now < start) { why = 'трек ще не почався, старт ' + new Date(start).toISOString(); return null; }
+    if (!start || now < start) { return { s: 'soon', lane: lane }; } // немає дат або трек ще не почався
     if (now >= start + DAYS * DAY_MS) { why = 'трек завершено (45 днів від ' + new Date(start).toISOString() + ')'; return null; }
     var day = Math.floor((now - start) / DAY_MS) + 1, gate = 0;
     for (g = 0; g < GATES; g++) { // поточний гейт — перший, чий дедлайн ще попереду (дедлайн з active_till_ts, інакше за днями)
@@ -191,6 +210,7 @@
 
   function html(d) {
     if (d.s === 'choose') { return htmlChoose(); }
+    if (d.s === 'soon') { return htmlSoon(); }
     return '<div class="vt-c"><i class="vt-e1"></i><i class="vt-e2"></i><i class="vt-bg"></i>' +
       '<div class="vt-f"><i class="vt-n"></i>' +
       '<div class="vt-ttl">Day ' + d.day + ' of ' + DAYS + '</div>' +
@@ -217,6 +237,12 @@
       '<span class="vt-gp vt-g2"><b class="vt-cta">Choose now &rsaquo;</b></span>' +
       '<span class="vt-gp vt-g3"><span class="vt-lb">Start:</span><i class="vt-ic"><u class="vt-i0"></u></i></span>' +
       '</div></div></div>';
+  }
+
+  // заглушка, поки немає дат треку: та сама картка, лише великий текст по центру; клік → посилання віджета
+  function htmlSoon() {
+    return '<div class="vt-c vt-soon"><i class="vt-e1"></i><i class="vt-e2"></i><i class="vt-bg"></i>' +
+      '<div class="vt-f"><i class="vt-n"></i><div class="vt-ttl">' + SOON_TEXT + '</div></div></div>';
   }
 
   // правило з префіксом #vt-bar; sel може бути списком через кому
@@ -271,6 +297,7 @@
       r('.vt-i0', 'background:url(' + IMG_WAY + ') center/cover no-repeat') +
       r('.vt-cta', 'font-weight:700;font-size:11px;text-transform:uppercase;color:' + YEL) +
       r('.vt-chs .vt-v', 'font-size:12px') +
+      r('.vt-soon .vt-ttl', 'left:0;right:0;top:50%;-webkit-transform:translateY(-50%);transform:translateY(-50%);padding:0 12px;white-space:normal;text-align:center;font-size:18px;line-height:1.15') +
       // ---------- десктоп (Figma 4407:277, 960×120) ----------
       '@media (min-width:1024px){' +
       r('.vt-c', 'height:120px;border-radius:0;background:linear-gradient(180deg,#000 0%,#2F035C 100%);--vt-cw:16.44px') +
@@ -289,6 +316,7 @@
       r('.vt-cta', 'font-size:13px') +
       r('.vt-chs .vt-ttl', 'font-size:22px;top:22px') +
       r('.vt-chs .vt-v', 'font-size:16.186px') +
+      r('.vt-soon .vt-ttl', 'font-size:34px') +
       r('.vt-ic', 'top:-6px;width:39px;height:32px') +
       r('.vt-ic u', 'left:-1.85px;top:-4.63px;width:43.55px;height:43.55px') +
       '}';
@@ -308,7 +336,11 @@
     if (timer) { clearInterval(timer); timer = null; }
   }
 
-  function label(d) { return d.s === 'choose' ? 'choose_your_way' : d.lane + '_gate_' + d.gate + '_day_' + d.day; }
+  function label(d) {
+    if (d.s === 'choose') { return 'choose_your_way'; }
+    if (d.s === 'soon') { return d.lane + '_upcoming_soon'; }
+    return d.lane + '_gate_' + d.gate + '_day_' + d.day;
+  }
 
   // true = бар на місці; бар — першим у посиланні віджета, картинку віджета ховає CSS
   function paint() {
@@ -361,6 +393,11 @@
     if (missions) {
       var byId = {}; for (var i = 0; i < missions.length; i++) { if (missions[i]) { byId[missions[i].id] = missions[i]; } }
       out.trackMissions = trackCount(byId); out.lane = laneOf(byId);
+    }
+    if (p) {
+      var tg = p.core_public_tags || [], pt = [];
+      for (var t = 0; t < tg.length; t++) { if (/^PROSPECT/i.test(String(tg[t]))) { pt.push(tg[t]); } }
+      out.dayMarker = dayTag(p); out.prospectTags = pt;
     }
     return out;
   }
