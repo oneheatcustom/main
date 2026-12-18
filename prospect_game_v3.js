@@ -37,7 +37,7 @@
   var GATE_DAYS = 15, GATES = TRACK.length, DAYS = GATES * GATE_DAYS; // 45 днів
   var CHEVRONS = 33;
   var DAY_MS = 86400000;
-  var timer = null, routeT = null, last = '', viewSent = false;
+  var timer = null, routeT = null, fastT = null, last = '', viewSent = false;
   var why = 'тег ще не запускав перевірку'; // остання причина, чому бару немає — для window.vtBar.debug()
   var missions = null, msBusy = false, msSub = false;
 
@@ -334,6 +334,7 @@
   function unmount() { // пішли з головної: прибираємо бар і таймер
     removeBar();
     if (timer) { clearInterval(timer); timer = null; }
+    if (fastT) { clearTimeout(fastT); fastT = null; }
   }
 
   function label(d) {
@@ -374,11 +375,14 @@
       routeT = null;
       if (!HOME_RE.test(location.pathname)) { unmount(); return; }
       var tries = 0;
-      (function wait() { // чекаємо віджет, профіль і місії Smartico — до 30 спроб по 0.5 с
-        if (!paint() && ++tries < 30) { setTimeout(wait, 500); }
+      if (fastT) { clearTimeout(fastT); } // один цикл на захід на головну
+      (function wait() { // перші 15 с кожні 0.5 с: чекаємо дані і повертаємо бар, якщо сайт перемалював віджет
+        fastT = null;
+        paint();
+        if (++tries < 30) { fastT = setTimeout(wait, 500); }
       })();
-      // раз на 30 с лише локально перечитуємо профіль (тег, зміна дня) — без запитів; місії оновлює підписка onUpdate
-      if (!timer) { timer = setInterval(function () { if (!document.hidden) { paint(); } }, 30000); }
+      // далі раз на 3 с: бар на місці — лише локальна перевірка без запитів; місії оновлює підписка onUpdate
+      if (!timer) { timer = setInterval(function () { if (!document.hidden) { paint(); } }, 3000); }
     }, 300);
   }
 
